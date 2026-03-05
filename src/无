@@ -1,0 +1,129 @@
+-- init_database.sql
+-- 校园失物招领平台数据库初始化脚本
+
+-- 如果数据库已存在，先删除（开发环境使用，生产环境慎用）
+-- DROP DATABASE IF EXISTS lost_and_found;
+
+-- 创建数据库（如果已经用IDEA创建过，这步可省略）
+CREATE DATABASE IF NOT EXISTS lost_and_found
+CHARACTER SET utf8mb4
+COLLATE utf8mb4_unicode_ci;
+
+USE lost_and_found;
+
+-- ==================== 1. 用户表 ====================
+CREATE TABLE IF NOT EXISTS users (
+    user_id INT PRIMARY KEY AUTO_INCREMENT COMMENT '用户ID',
+    username VARCHAR(50) UNIQUE NOT NULL COMMENT '用户名',
+    password VARCHAR(100) NOT NULL COMMENT '密码（MD5加密）',
+    email VARCHAR(100) COMMENT '邮箱',
+    phone VARCHAR(20) COMMENT '手机号',
+    avatar VARCHAR(200) DEFAULT 'uploads/default_avatar.jpg' COMMENT '头像路径',
+    role ENUM('user', 'admin') DEFAULT 'user' COMMENT '角色',
+    status ENUM('active', 'inactive', 'banned') DEFAULT 'active' COMMENT '状态',
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    last_login DATETIME COMMENT '最后登录时间',
+    INDEX idx_username (username),
+    INDEX idx_email (email),
+    INDEX idx_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户表';
+
+-- ==================== 2. 物品表 ====================
+CREATE TABLE IF NOT EXISTS items (
+    item_id INT PRIMARY KEY AUTO_INCREMENT COMMENT '物品ID',
+    user_id INT NOT NULL COMMENT '发布者ID',
+    title VARCHAR(100) NOT NULL COMMENT '标题',
+    type ENUM('lost', 'found') NOT NULL COMMENT '类型：丢失/捡到',
+    category VARCHAR(50) DEFAULT '其他' COMMENT '分类',
+    location VARCHAR(200) NOT NULL COMMENT '地点',
+    lost_date DATE COMMENT '丢失日期',
+    found_date DATE DEFAULT (CURRENT_DATE) COMMENT '捡到/发现日期',
+    description TEXT COMMENT '详细描述',
+    image_url VARCHAR(500) COMMENT '图片路径',
+    status ENUM('pending', 'claimed', 'completed') DEFAULT 'pending' COMMENT '状态',
+    view_count INT DEFAULT 0 COMMENT '浏览次数',
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '发布时间',
+    update_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    INDEX idx_user_id (user_id),
+    INDEX idx_type (type),
+    INDEX idx_category (category),
+    INDEX idx_status (status),
+    INDEX idx_create_time (create_time DESC),
+    INDEX idx_location (location(50))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='物品信息表';
+
+-- ==================== 3. 评论表 ====================
+CREATE TABLE IF NOT EXISTS comments (
+    comment_id INT PRIMARY KEY AUTO_INCREMENT COMMENT '评论ID',
+    item_id INT NOT NULL COMMENT '物品ID',
+    user_id INT NOT NULL COMMENT '评论者ID',
+    parent_id INT DEFAULT 0 COMMENT '父评论ID（0表示顶级评论）',
+    content TEXT NOT NULL COMMENT '评论内容',
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '评论时间',
+    FOREIGN KEY (item_id) REFERENCES items(item_id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    INDEX idx_item_id (item_id),
+    INDEX idx_user_id (user_id),
+    INDEX idx_parent_id (parent_id),
+    INDEX idx_create_time (create_time DESC)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='评论表';
+
+-- ==================== 4. 消息表 ====================
+CREATE TABLE IF NOT EXISTS messages (
+    message_id INT PRIMARY KEY AUTO_INCREMENT COMMENT '消息ID',
+    from_user_id INT NOT NULL COMMENT '发送者ID',
+    to_user_id INT NOT NULL COMMENT '接收者ID',
+    item_id INT COMMENT '关联物品ID',
+    title VARCHAR(100) DEFAULT '' COMMENT '消息标题',
+    content TEXT NOT NULL COMMENT '消息内容',
+    is_read TINYINT(1) DEFAULT 0 COMMENT '是否已读（0=未读，1=已读）',
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '发送时间',
+    FOREIGN KEY (from_user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    FOREIGN KEY (to_user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    FOREIGN KEY (item_id) REFERENCES items(item_id) ON DELETE SET NULL,
+    INDEX idx_from_user (from_user_id),
+    INDEX idx_to_user (to_user_id),
+    INDEX idx_item (item_id),
+    INDEX idx_is_read (is_read),
+    INDEX idx_conversation (from_user_id, to_user_id, create_time DESC)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='私信消息表';
+
+-- ==================== 5. 收藏表 ====================
+CREATE TABLE IF NOT EXISTS favorites (
+    favorite_id INT PRIMARY KEY AUTO_INCREMENT COMMENT '收藏ID',
+    user_id INT NOT NULL COMMENT '用户ID',
+    item_id INT NOT NULL COMMENT '物品ID',
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '收藏时间',
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    FOREIGN KEY (item_id) REFERENCES items(item_id) ON DELETE CASCADE,
+    UNIQUE KEY uk_user_item (user_id, item_id),
+    INDEX idx_user_id (user_id),
+    INDEX idx_item_id (item_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户收藏表';
+
+--也插入了一小部分数据--
+-- 管理员账户（密码：000000）
+INSERT INTO users (username, password, email, role) VALUES
+    ('admin', MD5('000000'), 'admin@lostfound.com', 'admin');
+
+
+-- 普通测试用户（密码：111111）
+INSERT INTO users (username, password, email) VALUES
+                                                  ('张三', MD5('111111'), 'zhangsan@test.com'),
+                                                  ('李四', MD5('111111'), 'lisi@test.com');
+
+-- 查看users表中的所有用户及其ID
+SELECT user_id, username, email, role FROM users ORDER BY user_id;
+
+INSERT INTO items (user_id, title, type, category, location, description) VALUES
+                                                                              (3, '在图书馆丢失黑色钱包', 'lost', '证件', '第一图书馆三楼', '黑色皮质钱包，内有身份证和校园卡'),
+                                                                              (4, '捡到一把钥匙串', 'found', '其他', '食堂二楼', '银色钥匙串，有三把钥匙和一个U盘');
+
+SELECT item_id, title, user_id FROM items ORDER BY item_id;
+-- 测试消息数据
+INSERT INTO messages (from_user_id, to_user_id, item_id, title, content) VALUES
+                                                                             (4, 3, 9, '关于钱包', '您好，我看到您捡到了我的证件，请问怎么取回？');
+
+
+
